@@ -1,0 +1,72 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // -------- Public catalog (read-only) --------
+    match /movies/{movieId} {
+      // Public read; change to isSignedIn() if you want auth-only
+      allow read: if true;
+      allow write: if false; // manage via console/admin only
+    }
+
+    match /theatres/{theatreId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /rewards/{rewardId} {
+      // Read available rewards to display & redeem
+      allow read: if true; // or isSignedIn()
+      allow write: if false; // manage via console/admin only
+    }
+
+    match /showtimes/{showtimeId} {
+      // Read showtimes to render checkout
+      allow read: if true;
+
+      // DEV: allow authenticated users to update (reserve seats)
+      // NOTE: This is permissive. Lock this down later with stricter validation.
+      allow update: if isSignedIn();
+
+      // Prevent client from creating/deleting showtimes
+      allow create, delete: if false;
+    }
+
+    // -------- Users (private) --------
+    match /users/{uid} {
+      // Users can read & update their own profile
+      allow read, create, update: if isOwner(uid);
+      allow delete: if false;
+
+      // Payment cards
+      match /cards/{cardId} {
+        allow read, create, update, delete: if isOwner(uid);
+      }
+
+      // User vouchers/owned rewards
+      match /vouchers/{voucherId} {
+        allow read, create, update, delete: if isOwner(uid);
+      }
+    }
+
+    // -------- Bookings (owned by user) --------
+    match /bookings/{bookingId} {
+      // Create: user can only create a booking for themself
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+
+      // Read/Update: only the owner of the booking
+      allow read, update: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      // No client-side delete
+      allow delete: if false;
+    }
+  }
+}
